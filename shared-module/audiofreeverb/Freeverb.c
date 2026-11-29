@@ -15,6 +15,14 @@
 #include "py/runtime.h"
 #include <math.h>
 
+// x * c / 2^15 rounded to nearest, using only 32-bit multiplies (no 64-bit multiply on Cortex-M0+).
+// Valid while (x >> 15) * c fits in int32, i.e. |x| < 2^31 for any int16 c, which covers every scaled value here.
+static inline int32_t freeverb_mul_q15(int32_t x, int16_t c) {
+    int32_t hi = (x >> 15) * c;
+    int32_t lo = ((x & 0x7fff) * c + (1 << 14)) >> 15;
+    return hi + lo;
+}
+
 void common_hal_audiofreeverb_freeverb_construct(audiofreeverb_freeverb_obj_t *self, mp_obj_t roomsize, mp_obj_t damp, mp_obj_t pre_filter, mp_obj_t post_filter, mp_obj_t mix,
     uint32_t buffer_size, uint8_t bits_per_sample,
     bool samples_signed, uint8_t channel_count, uint32_t sample_rate) {
@@ -344,12 +352,15 @@ audioio_get_buffer_result_t audiofreeverb_freeverb_get_buffer(audiofreeverb_free
                 }
             }
 
+            // Add some volume back. Don't have to saturate as the mix step will. This is done before the
+            // Post-EQ so the filters' output is rounded to the output LSB instead of 30 times it.
+            word = output * 30;
+
             // Apply filters as Post-EQ
-            output = (int16_t)audiofilters_process_filter_chain(&self->post_filter, self->base.channel_count, n % self->base.channel_count, (int32_t)output);
+            word = audiofilters_process_filter_chain(&self->post_filter, self->base.channel_count, n % self->base.channel_count, word);
 
-            word = output * 30; // Add some volume back don't have to saturate as next step will
-
-            word = synthio_sat16(sample_word * mix_sample, 15) + synthio_sat16(word * mix_effect, 15);
+            // word can exceed 16 bits here, so use the overflow-safe multiply for the effect mix
+            word = synthio_sat16(sample_word * mix_sample, 15) + synthio_sat16(freeverb_mul_q15(word, mix_effect), 0);
             word = synthio_mix_down_sample(word, SYNTHIO_MIX_DOWN_SCALE(2));
             word_buffer[i] = (int16_t)word;
 
