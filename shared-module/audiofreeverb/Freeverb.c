@@ -337,7 +337,7 @@ audioio_get_buffer_result_t audiofreeverb_freeverb_get_buffer(audiofreeverb_free
             // Calculate each of the 4 all pass buffers
             for (uint32_t j = 0 + channel_allpass_offset; j < 4 + channel_allpass_offset; j++) {
                 bufout = self->allpassbuffers[j][self->allpassbufferindex[j]];
-                self->allpassbuffers[j][self->allpassbufferindex[j]] = output + (bufout >> 1); // bufout >> 1 same as bufout*0.5f
+                self->allpassbuffers[j][self->allpassbufferindex[j]] = synthio_sat16(output + (bufout >> 1), 0); // bufout >> 1 same as bufout*0.5f
                 output = synthio_sat16(bufout - output, 1);
                 if (++self->allpassbufferindex[j] >= self->allpassbuffersizes[j]) {
                     self->allpassbufferindex[j] = 0;
